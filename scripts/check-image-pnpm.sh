@@ -22,7 +22,10 @@ docker build --quiet --target deps -t "$tag" "$root" >/dev/null
 # An assignment, not `read < <(...)`, so a failed `docker run` stops the script under `set -e`.
 found="$(docker run --rm --network none -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 "$tag" sh -c '
   printf "%s|%s|%s\n" "$(readlink -f "$(command -v pnpm)")" "$(pnpm --version 2>/dev/null)" \
-    "$(node -p "JSON.parse(require(\"fs\").readFileSync(\"node_modules/.modules.yaml\", \"utf8\")).packageManager" 2>/dev/null)"')"
+    "$(sed -nE "s/^[[:space:]]*\"?packageManager\"?:[[:space:]]*\"?([^\",[:space:]]+).*/\\1/p" \
+      node_modules/.modules.yaml 2>/dev/null | head -n 1)"')"
+# pnpm 10 writes .modules.yaml as JSON and older pnpm as block YAML; the sed reads the
+# packageManager field in either form.
 # A separator that no field holds, so an empty field does not shift the others.
 IFS="|" read -r bin got installed <<<"$found"
 
