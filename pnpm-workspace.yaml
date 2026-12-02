@@ -1,0 +1,3 @@
+# Overrides for advisories in transitive dependencies; drop each once its dependents ship the fix.
+overrides:
+  'fflate@<0.7.5': 0.7.5
