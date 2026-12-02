@@ -7,13 +7,30 @@ const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta
 
 type Step = { uses?: string; with?: Record<string, unknown> };
 
-/** True when a Dockerfile gets pnpm only from corepack, which reads `packageManager`. */
+/** The shell commands of every RUN instruction, continuation lines joined, comments dropped. */
+const runCommands = (dockerfile: string) =>
+  dockerfile
+    .replace(/\\\r?\n/g, ' ')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^RUN\s/i.test(line))
+    .map((line) => line.replace(/^RUN\s+/i, ''))
+    .map((body) => (body.startsWith('[') ? (JSON.parse(body) as string[]).join(' ') : body))
+    .flatMap((body) => body.split(/&&|\|\||;|\|/))
+    .map((command) => command.trim())
+    .filter(Boolean);
+
+/**
+ * True when a Dockerfile gets pnpm only from corepack, which reads `packageManager`: an allowlist.
+ * Every command that runs corepack, npm or npx, or names pnpm, is `corepack enable` or `pnpm install ...`,
+ * with flags only, apart from deleting the tools; `corepack enable` is among them.
+ */
 const pnpmFromPackageManager = (dockerfile: string) => {
-  const code = dockerfile.replace(/^\s*#.*$/gm, '');
-  return (
-    /\bcorepack enable\b/.test(code) &&
-    !/\bcorepack (prepare|install)\b|\bnpm (i|install)\b[^\n]*\bpnpm\b|\bpnpm@/.test(code)
-  );
+  const commands = runCommands(dockerfile);
+  const touchesPnpm = (command: string) => /^(corepack|npm|npx)\b/.test(command) || /pnpm/.test(command);
+  const allowed = (command: string) =>
+    command === 'corepack enable' || /^pnpm install(\s+--?[\w-]+(=\S+)?)*$/.test(command) || /^rm\s/.test(command);
+  return commands.includes('corepack enable') && commands.filter(touchesPnpm).every(allowed);
 };
 
 describe('pnpm version', () => {
@@ -26,6 +43,11 @@ describe('pnpm version', () => {
     expect(pnpmFromPackageManager(read('Dockerfile'))).toBe(true);
   });
 
+  it('accepts corepack enable and pnpm install split over lines', () => {
+    const dockerfile = 'RUN corepack enable && \\\n    pnpm install --prod --frozen-lockfile\nRUN rm -f /usr/local/bin/corepack';
+    expect(pnpmFromPackageManager(dockerfile)).toBe(true);
+  });
+
   it.each([
     ['a literal version', 'RUN corepack enable && corepack prepare pnpm@9.15.0 --activate'],
     ['a version from an ARG', 'ARG V=9.15.0\nRUN corepack enable && corepack prepare pnpm@${V} --activate'],
@@ -33,6 +55,13 @@ describe('pnpm version', () => {
     ['an npm global install with a version', 'RUN npm install --global pnpm@${V}'],
     ['no corepack at all', 'RUN pnpm install --frozen-lockfile'],
     ['corepack enable only in a comment', '# corepack enable\nRUN pnpm install'],
+    ['a line continuation', 'RUN corepack enable && npm i -g \\\n    pnpm && pnpm install'],
+    ['npm add', 'RUN corepack enable && npm add -g pnpm && pnpm install'],
+    ['npm flags before the verb', 'RUN corepack enable && npm -g install pnpm && pnpm install'],
+    ['a download script', 'RUN corepack enable && wget -qO- https://get.pnpm.io/install.sh | sh -'],
+    ['a version in a variable', 'ARG PM=pnpm@9.15.0\nRUN corepack enable && corepack prepare $PM --activate'],
+    ['pnpm install of a package', 'RUN corepack enable && pnpm install pnpm@9.15.0'],
+    ['the exec form','RUN ["npm", "i", "-g", "pnpm"]\nRUN corepack enable && pnpm install'],
   ])('rejects a Dockerfile that installs pnpm through %s', (_, dockerfile) => {
     expect(pnpmFromPackageManager(dockerfile)).toBe(false);
   });
