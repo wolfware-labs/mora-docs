@@ -4,7 +4,9 @@
 # with the pinned version without network (so the stage itself fetched it through corepack; the probe
 # cannot), and node_modules/.modules.yaml records that the install ran that version. The version on
 # PATH alone is not enough: any pnpm 10 switches itself to `packageManager`, without the hash check.
-# Not seen: a pnpm 10 that switches itself to the pinned version after the shim already cached it.
+# Not seen: an install run by a pnpm 10 that switched itself to the pinned version (its own download,
+# no corepack hash check) in a stage that also caches that version through corepack, before or after
+# the install.
 # Usage: scripts/check-image-pnpm.sh <tag for the deps stage>
 set -euo pipefail
 
