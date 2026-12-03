@@ -3,10 +3,11 @@
 FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS deps
 
 WORKDIR /app
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # The build bundles Astro and React into dist/server, so the only run-time dependency is the
 # static file server that server/app.mjs imports; everything else is a devDependency.
-RUN corepack enable && corepack prepare pnpm@9.15.0 --activate && \
+# corepack installs the pnpm that package.json `packageManager` names and checks its hash.
+RUN corepack enable && \
     pnpm install --prod --frozen-lockfile --ignore-scripts
 
 FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5

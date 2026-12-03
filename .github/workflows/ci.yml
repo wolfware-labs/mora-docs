@@ -35,3 +35,4 @@ jobs:
           mailerlite-action: ${{ vars.PUBLIC_MAILERLITE_ACTION }}
       - run: docker build -t mora-site:ci .
       - run: bash scripts/smoke-image.sh mora-site:ci
+      - run: bash scripts/check-image-pnpm.sh mora-site:deps

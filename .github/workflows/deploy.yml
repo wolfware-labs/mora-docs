@@ -57,6 +57,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - run: docker build -t mora-site:ci .
       - run: bash scripts/smoke-image.sh mora-site:ci
+      - run: bash scripts/check-image-pnpm.sh mora-site:deps
       - name: Push the tested image
         run: |
           refs="$(node scripts/image-tags.mjs)"

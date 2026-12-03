@@ -2,12 +2,12 @@
   "name": "mora-site",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.34.9+sha512.f49b5a8ea0fdedb44bb3c0c1d6575092a53c2950d95b7ad15df11f17974877a2de3a01c07e934e9b28ce716e51c09a94962c7306d09be2e1e4b18a8c8762fd32",
   "scripts": {
     "predev": "node scripts/sync-spec.mjs",
     "dev": "astro dev",
     "prebuild": "node scripts/sync-spec.mjs",
     "build": "astro build && node scripts/precompress.mjs \"${MORA_OUT_DIR:-dist}/client\"",
-    "preview": "astro preview",
     "release": "semantic-release",
     "test": "vitest run --passWithNoTests",
     "typecheck": "node scripts/sync-spec.mjs && astro sync && tsc --noEmit",
@@ -33,7 +33,8 @@
     "semantic-release": "25.0.9",
     "starlight-links-validator": "^0.27.0",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.0.5",
+    "yaml": "^2.9.1"
   },
   "dependencies": {
     "sirv": "^3.0.2"
