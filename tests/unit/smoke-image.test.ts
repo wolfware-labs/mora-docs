@@ -1,0 +1,107 @@
+import { spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const script = fileURLToPath(new URL('../../scripts/smoke-image.sh', import.meta.url));
+
+let dir: string;
+
+// Stands in for a container that serves the whole site. LINKS is how many style sheets the landing page has,
+// SERVER the Server header and SERVERS how often it is sent.
+const CURL = `#!/usr/bin/env node
+const { writeFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+const after = (flag) => args[args.indexOf(flag) + 1];
+if (!args.includes('-D')) process.exit(0);
+const { pathname } = new URL(args.at(-1));
+const redirects = { '/roadmap': '/roadmap/', '/docs': '/docs/' };
+const location = redirects[pathname];
+const status = location ? 301 : pathname === '/_image' || pathname === '/no-such-page/' ? 404 : 200;
+const card = (name) => '<meta property="og:image" content="https://moralang.org/og/' + name + '.png">';
+const links = Array.from({ length: Number(process.env.LINKS ?? 1) }, (_, i) => '<link href="/_astro/' + i + '.css">');
+const bodies = {
+  '/': '<title>Mora</title>' + card('index') + links.join(''),
+  '/roadmap/': '<p data-testid="as-of">today</p>',
+  '/docs/install/': card('docs/install'),
+  '/no-such-page/': '<title>Not found</title>',
+};
+writeFileSync(after('-D'), [
+  'HTTP/1.1 ' + status,
+  ...Array(Number(process.env.SERVERS ?? 1)).fill('Server: ' + (process.env.SERVER ?? 'mora')),
+  'Content-Type: ' + (pathname.endsWith('.png') ? 'image/png' : 'text/html'),
+  'Cache-Control: ' + (pathname.startsWith('/_astro/') ? 'public, max-age=31536000, immutable' : 'no-cache'),
+  'X-Content-Type-Options: nosniff',
+  'Referrer-Policy: strict-origin-when-cross-origin',
+  ...(location ? ['Location: ' + location] : []),
+  ...(args.includes('Accept-Encoding: gzip') ? ['Content-Encoding: gzip'] : []),
+  '',
+].join('\\r\\n'));
+writeFileSync(after('-o'), bodies[pathname] ?? '');
+process.stdout.write(String(status));
+`;
+
+const DOCKER = '#!/bin/sh\ncase "$1" in run) echo cid ;; port) echo 0.0.0.0:49152 ;; exec) echo 101 ;; esac\n';
+
+// Enough matches to fill a pipe several times over, so a reader that stops at the first one breaks the pipe every time.
+const MANY = 20_000;
+
+function stub(name: string, body: string) {
+  const path = join(dir, 'bin', name);
+  writeFileSync(path, body);
+  chmodSync(path, 0o755);
+}
+
+function smoke(extra: NodeJS.ProcessEnv = {}) {
+  const env = { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, ...extra };
+  return spawnSync('bash', [join(dir, 'scripts', 'smoke-image.sh'), 'site:ci'], { env, encoding: 'utf8' });
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'smoke-'));
+  for (const sub of ['bin', 'scripts', 'dist/client']) mkdirSync(join(dir, sub), { recursive: true });
+  copyFileSync(script, join(dir, 'scripts', 'smoke-image.sh'));
+  writeFileSync(join(dir, 'dist', 'client', '404.html'), '<title>Not found</title>');
+  stub('curl', CURL);
+  stub('docker', DOCKER);
+});
+
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+// Each check starts several processes, which can outlast the default limit on a busy machine.
+describe('smoke-image.sh', { timeout: 60_000 }, () => {
+  it('passes a container that serves every page and card', () => {
+    const result = smoke();
+    expect(result.stdout).not.toContain('FAIL');
+    expect(result.status).toBe(0);
+  });
+
+  it('takes the first of many style sheets', () => {
+    const result = smoke({ LINKS: String(MANY) });
+    expect(result.stdout).toContain('ok: /_astro/0.css is cached as immutable');
+    expect(result.status).toBe(0);
+  });
+
+  it('takes the first of many titles', () => {
+    writeFileSync(join(dir, 'dist', 'client', '404.html'), '<title>Not found</title>\n'.repeat(MANY));
+    expect(smoke().status).toBe(0);
+  });
+
+  it('takes the first of many published ports', () => {
+    writeFileSync(join(dir, 'ports'), '0.0.0.0:49152\n'.repeat(MANY));
+    stub('docker', DOCKER.replace('echo 0.0.0.0:49152', `cat "${join(dir, 'ports')}"`));
+    expect(smoke().status).toBe(0);
+  });
+
+  it.each([1, MANY])('fails when the Server header shows a version, sent %i times', (times) => {
+    const result = smoke({ SERVER: 'nginx/1.29.4', SERVERS: String(times) });
+    expect(result.stdout).toContain('FAIL: / Server header names no version');
+    expect(result.status).toBe(1);
+  });
+
+  it('passes a container that sends no Server header', () => {
+    expect(smoke({ SERVERS: '0' }).status).toBe(0);
+  });
+});
