@@ -10,7 +10,7 @@ const script = fileURLToPath(new URL('../../scripts/smoke-image.sh', import.meta
 let dir: string;
 
 // Stands in for a container that serves the whole site. LINKS is how many style sheets the landing page has,
-// SERVER the Server header and SERVERS how often it is sent.
+// SERVER the first Server header and SERVERS how many are sent, the others without a version.
 const CURL = `#!/usr/bin/env node
 const { writeFileSync } = require('node:fs');
 const args = process.argv.slice(2);
@@ -31,7 +31,7 @@ const bodies = {
 };
 writeFileSync(after('-D'), [
   'HTTP/1.1 ' + status,
-  ...Array(Number(process.env.SERVERS ?? 1)).fill('Server: ' + (process.env.SERVER ?? 'mora')),
+  ...Array.from({ length: Number(process.env.SERVERS ?? 1) }, (_, i) => 'Server: ' + ((i ? null : process.env.SERVER) ?? 'mora')),
   'Content-Type: ' + (pathname.endsWith('.png') ? 'image/png' : 'text/html'),
   'Cache-Control: ' + (pathname.startsWith('/_astro/') ? 'public, max-age=31536000, immutable' : 'no-cache'),
   'X-Content-Type-Options: nosniff',
@@ -86,7 +86,8 @@ describe('smoke-image.sh', { timeout: 60_000 }, () => {
   });
 
   it('takes the first of many titles', () => {
-    writeFileSync(join(dir, 'dist', 'client', '404.html'), '<title>Not found</title>\n'.repeat(MANY));
+    const titles = '<title>Not found</title>\n' + '<title>Another page</title>\n'.repeat(MANY);
+    writeFileSync(join(dir, 'dist', 'client', '404.html'), titles);
     expect(smoke().status).toBe(0);
   });
 
@@ -96,7 +97,7 @@ describe('smoke-image.sh', { timeout: 60_000 }, () => {
     expect(smoke().status).toBe(0);
   });
 
-  it.each([1, MANY])('fails when the Server header shows a version, sent %i times', (times) => {
+  it.each([1, MANY])('fails when the first Server header shows a version, out of %i', (times) => {
     const result = smoke({ SERVER: 'nginx/1.29.4', SERVERS: String(times) });
     expect(result.stdout).toContain('FAIL: / Server header names no version');
     expect(result.status).toBe(1);
