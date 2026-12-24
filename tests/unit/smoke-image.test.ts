@@ -15,8 +15,9 @@ const CURL = `#!/usr/bin/env node
 const { writeFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 const after = (flag) => args[args.indexOf(flag) + 1];
+const { pathname, port } = new URL(args.at(-1));
+if (port !== '49152') process.exit(7); // nothing listens on any other port
 if (!args.includes('-D')) process.exit(0);
-const { pathname } = new URL(args.at(-1));
 const redirects = { '/roadmap': '/roadmap/', '/docs': '/docs/' };
 const location = redirects[pathname];
 const status = location ? 301 : pathname === '/_image' || pathname === '/no-such-page/' ? 404 : 200;
@@ -90,7 +91,7 @@ describe('smoke-image.sh', { timeout: 60_000 }, () => {
   });
 
   it('takes the first of many published ports', () => {
-    writeFileSync(join(dir, 'ports'), '0.0.0.0:49152\n'.repeat(MANY));
+    writeFileSync(join(dir, 'ports'), '0.0.0.0:49152\n' + '0.0.0.0:49153\n'.repeat(MANY));
     stub('docker', DOCKER.replace('echo 0.0.0.0:49152', `cat "${join(dir, 'ports')}"`));
     expect(smoke().status).toBe(0);
   });
@@ -103,5 +104,29 @@ describe('smoke-image.sh', { timeout: 60_000 }, () => {
 
   it('passes a container that sends no Server header', () => {
     expect(smoke({ SERVERS: '0' }).status).toBe(0);
+  });
+
+  // A command that fails inside an assignment ends the script at once under `set -e`, so each of these also checks
+  // that the reason is printed, not only the exit code.
+  function expectFailure(result: ReturnType<typeof smoke>, line: string) {
+    expect(result.stdout.split('\n')).toContain(line);
+    expect(result.status).toBe(1);
+  }
+
+  it('says why when the 404 page has no title', () => {
+    writeFileSync(join(dir, 'dist', 'client', '404.html'), '<p>Not found</p>');
+    expectFailure(smoke(), 'FAIL: no <title> in dist/client/404.html');
+  });
+
+  it('says why when the landing page has no style sheet', () => {
+    expectFailure(smoke({ LINKS: '0' }), 'FAIL: / references a /_astro css file');
+  });
+
+  it.each([
+    ['fails', 'exit 1'],
+    ['prints nothing', ':'],
+  ])('says why when docker port %s', (_, command) => {
+    stub('docker', DOCKER.replace('echo 0.0.0.0:49152', command));
+    expectFailure(smoke(), 'FAIL: container publishes port 8080');
   });
 });

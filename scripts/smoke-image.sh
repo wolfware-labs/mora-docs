@@ -8,7 +8,9 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # First matches are taken with `sed -n 1p`, which reads to the end. `head -1` closes the pipe at once, and pipefail
 # then fails the script with the writer's broken pipe (141).
-marker="$(grep -o '<title>[^<]*' "$root/dist/client/404.html" | sed -n 1p | sed 's/^<title>//')"
+# A `grep` with no match also fails its pipeline, which would end the script with no message: `|| true` leaves the value
+# empty for the check below it.
+marker="$(grep -o '<title>[^<]*' "$root/dist/client/404.html" | sed -n 1p | sed 's/^<title>//')" || true
 [ -n "$marker" ] || { echo "FAIL: no <title> in dist/client/404.html"; exit 1; }
 
 cid=""
@@ -24,7 +26,8 @@ ok() { echo "ok: $1"; }
 
 # ROADMAP_OFFLINE keeps the roadmap on the committed snapshot, so the check never waits on GitHub.
 cid="$(docker run -d -e ROADMAP_OFFLINE=1 -p 127.0.0.1::8080 "$image")" || fail "container starts"
-port="$(docker port "$cid" 8080/tcp | sed -n 1p | sed 's/.*://')"
+port="$(docker port "$cid" 8080/tcp | sed -n 1p | sed 's/.*://')" || fail "container publishes port 8080"
+[ -n "$port" ] || fail "container publishes port 8080" # curl reads an empty port as 80
 base="http://127.0.0.1:$port"
 
 ready=""
@@ -111,7 +114,7 @@ ok "/no-such-page/ returns the 404 page"
 if grep -q 'property="og:image"' "$tmp/b"; then fail "/no-such-page/ links no share card"; fi
 ok "/no-such-page/ links no share card"
 
-css="$(grep -o '/_astro/[^"]*\.css' "$tmp/index.html" | sed -n 1p)"
+css="$(grep -o '/_astro/[^"]*\.css' "$tmp/index.html" | sed -n 1p)" || true
 [ -n "$css" ] || fail "/ references a /_astro css file"
 get "$css"
 [ "$status" = 200 ] || fail "$css returns 200 (got $status)"
