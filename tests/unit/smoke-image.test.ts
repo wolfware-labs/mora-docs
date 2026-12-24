@@ -46,7 +46,8 @@ process.stdout.write(String(status));
 
 const DOCKER = '#!/bin/sh\ncase "$1" in run) echo cid ;; port) echo 0.0.0.0:49152 ;; exec) echo 101 ;; esac\n';
 
-// Enough matches to fill a pipe several times over, so a reader that stops at the first one breaks the pipe every time.
+// Enough input to fill a pipe several times over. The tests pin which value is taken, not how the pipe ends,
+// since `|| true` hides a broken pipe. The published port is the exception: its line ends in `|| fail`.
 const MANY = 20_000;
 
 function stub(name: string, body: string) {
