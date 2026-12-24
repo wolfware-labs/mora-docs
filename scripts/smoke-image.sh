@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # Runs the built site image and checks routing, headers and the runtime user.
 # Usage: scripts/smoke-image.sh <image-ref>
-set -euo pipefail
+set -Eeuo pipefail
+trap 'code=$?; [ "$BASH_SUBSHELL" -gt 0 ] || echo "FAIL: line $LINENO ended with status $code" >&2' ERR
 
 image="${1:?usage: smoke-image.sh <image-ref>}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-marker="$(grep -o '<title>[^<]*' "$root/dist/client/404.html" | head -1 | sed 's/^<title>//')"
+# First matches are taken with `sed -n 1p`, which reads to the end, so the writer never meets a closed pipe.
+# pipefail would report that broken pipe (141), and the `||` after an assignment would hide it or blame another cause.
+# A `grep` with no match also fails its pipeline, which would end the script before the check below it can say why:
+# `|| true` leaves the value empty for that check.
+marker="$(grep -o '<title>[^<]*' "$root/dist/client/404.html" | sed -n 1p | sed 's/^<title>//')" || true
 [ -n "$marker" ] || { echo "FAIL: no <title> in dist/client/404.html"; exit 1; }
 
 cid=""
@@ -22,7 +27,8 @@ ok() { echo "ok: $1"; }
 
 # ROADMAP_OFFLINE keeps the roadmap on the committed snapshot, so the check never waits on GitHub.
 cid="$(docker run -d -e ROADMAP_OFFLINE=1 -p 127.0.0.1::8080 "$image")" || fail "container starts"
-port="$(docker port "$cid" 8080/tcp | head -1 | sed 's/.*://')"
+port="$(docker port "$cid" 8080/tcp | sed -n 1p | sed 's/.*://')" || fail "container publishes port 8080"
+[ -n "$port" ] || fail "container publishes port 8080" # curl reads an empty port as 80
 base="http://127.0.0.1:$port"
 
 ready=""
@@ -36,7 +42,7 @@ done
 get() {
   status="$(curl -sS -D "$tmp/h" -o "$tmp/b" -w '%{http_code}' "$base$1")"
 }
-header() { grep -i "^$1:" "$tmp/h" | head -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
+header() { grep -i "^$1:" "$tmp/h" | sed -n 1p | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
 
 get /
 [ "$status" = 200 ] || fail "/ returns 200 (got $status)"
@@ -51,7 +57,8 @@ ok "/ Cache-Control: no-cache"
 ok "/ X-Content-Type-Options: nosniff"
 [ "$(header Referrer-Policy)" = "strict-origin-when-cross-origin" ] || fail "/ Referrer-Policy"
 ok "/ Referrer-Policy: strict-origin-when-cross-origin"
-if header Server | grep -Eq '[0-9]'; then fail "/ Server header names no version"; fi
+server="$(header Server)" || true # no Server header shows no version either
+[[ "$server" != *[0-9]* ]] || fail "/ Server header names no version"
 ok "/ Server has no version"
 
 # The landing and the roadmap are rendered on each request, with the same headers.
@@ -108,7 +115,7 @@ ok "/no-such-page/ returns the 404 page"
 if grep -q 'property="og:image"' "$tmp/b"; then fail "/no-such-page/ links no share card"; fi
 ok "/no-such-page/ links no share card"
 
-css="$(grep -o '/_astro/[^"]*\.css' "$tmp/index.html" | head -1)"
+css="$(grep -o '/_astro/[^"]*\.css' "$tmp/index.html" | sed -n 1p)" || true
 [ -n "$css" ] || fail "/ references a /_astro css file"
 get "$css"
 [ "$status" = 200 ] || fail "$css returns 200 (got $status)"
