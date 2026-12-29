@@ -251,3 +251,43 @@ test('the 404 page links no share card', async ({ page }) => {
   await expect(page.locator('meta[property="og:image"]')).toHaveCount(0);
   await expect(page.locator('meta[name="twitter:image"]')).toHaveCount(0);
 });
+
+test('robots.txt states the content signals', async ({ request }) => {
+  const res = await request.get('/robots.txt');
+  expect(res.ok()).toBe(true);
+  const lines = (await res.text()).split('\n');
+  const start = lines.indexOf('User-agent: *');
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(lines.slice(0, start)).toEqual([
+    '# As a condition of accessing this website, you agree to abide by the following',
+    '# content signals:',
+    '',
+    '# (a)  If a Content-Signal = yes, you may collect content for the corresponding',
+    '#      use.',
+    '# (b)  If a Content-Signal = no, you may not collect content for the',
+    '#      corresponding use.',
+    '# (c)  If the website operator does not include a Content-Signal for a',
+    '#      corresponding use, the website operator neither grants nor restricts',
+    '#      permission via Content-Signal with respect to the corresponding use.',
+    '',
+    '# The content signals and their meanings are:',
+    '',
+    '# search:   building a search index and providing search results (e.g., returning',
+    "#           hyperlinks and short excerpts from your website's contents). Search does not",
+    '#           include providing AI-generated search summaries.',
+    '# ai-input: inputting content into one or more AI models (e.g., retrieval',
+    '#           augmented generation, grounding, or other real-time taking of content for',
+    '#           generative AI search answers).',
+    '# ai-train: training or fine-tuning AI models.',
+    '# use:      how AI systems may consume the content (immediate, reference, or full).',
+    '',
+    '# ANY RESTRICTIONS EXPRESSED VIA CONTENT SIGNALS ARE EXPRESS RESERVATIONS OF',
+    '# RIGHTS UNDER ARTICLE 4 OF THE EUROPEAN UNION DIRECTIVE 2019/790 ON COPYRIGHT',
+    '# AND RELATED RIGHTS IN THE DIGITAL SINGLE MARKET.',
+    '',
+  ]);
+  const group = lines.slice(start, lines.indexOf('', start));
+  expect(group.filter((line) => line.startsWith('Content-Signal:'))).toEqual([
+    'Content-Signal: search=yes,ai-train=yes,use=reference',
+  ]);
+});
