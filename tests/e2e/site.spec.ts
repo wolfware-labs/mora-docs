@@ -251,3 +251,9 @@ test('the 404 page links no share card', async ({ page }) => {
   await expect(page.locator('meta[property="og:image"]')).toHaveCount(0);
   await expect(page.locator('meta[name="twitter:image"]')).toHaveCount(0);
 });
+
+test('robots.txt states the content signals', async ({ request }) => {
+  const res = await request.get('/robots.txt');
+  expect(res.ok()).toBe(true);
+  expect(await res.text()).toContain('Content-Signal: search=yes,ai-train=yes,use=reference');
+});

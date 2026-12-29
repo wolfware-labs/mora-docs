@@ -1,4 +1,6 @@
+# Content signals (https://contentsignals.org): search, AI training and reference use are allowed.
 User-agent: *
+Content-Signal: search=yes,ai-train=yes,use=reference
 Allow: /
 
 Sitemap: https://moralang.org/sitemap-index.xml
