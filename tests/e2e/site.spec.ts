@@ -255,5 +255,12 @@ test('the 404 page links no share card', async ({ page }) => {
 test('robots.txt states the content signals', async ({ request }) => {
   const res = await request.get('/robots.txt');
   expect(res.ok()).toBe(true);
-  expect(await res.text()).toContain('Content-Signal: search=yes,ai-train=yes,use=reference');
+  const lines = (await res.text()).split('\n');
+  expect(lines).toContain('# use:      how AI systems may consume the content (immediate, reference, or full).');
+  const start = lines.indexOf('User-agent: *');
+  expect(start).toBeGreaterThanOrEqual(0);
+  const group = lines.slice(start, lines.indexOf('', start));
+  expect(group.filter((line) => line.startsWith('Content-Signal:'))).toEqual([
+    'Content-Signal: search=yes,ai-train=yes,use=reference',
+  ]);
 });
